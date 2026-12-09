@@ -178,7 +178,6 @@ Next:
 Later:
 - Pinned and zero-copy host memory
 - CUDA preprocessing kernel (~30–35% of frame time today)
-- RAII wrappers for CUDA resources
 - SORT-style multi-object tracker
 - ROS 2 node and end-to-end camera-to-detection latency
 - mAP evaluation
