@@ -40,6 +40,8 @@ target_link_libraries(detector_core PUBLIC
     yaml-cpp
 )
 
+target_compile_options(detector_core PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
+
 add_executable(orin_detector src/main.cpp)
 target_link_libraries(orin_detector PRIVATE detector_core)
 
