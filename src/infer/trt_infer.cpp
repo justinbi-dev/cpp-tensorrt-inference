@@ -72,14 +72,14 @@ std::string nvinferTypeToString(nvinfer1::DataType dtype) {
 }
 }  // namespace
 
-TRTInfer::TRTInfer(const std::string& path) {
+TRTInfer::TRTInfer(const std::string& path)
+    : stream_(makeStream()),
+      start_(makeEvent()),
+      afterH2D_(makeEvent()),
+      afterInfer_(makeEvent()),
+      afterD2H_(makeEvent()) {
     loadEngine(path);
     allocateBuffers();
-    CUDA_CHECK(cudaStreamCreate(&stream_));
-    CUDA_CHECK(cudaEventCreate(&start_));
-    CUDA_CHECK(cudaEventCreate(&afterH2D_));
-    CUDA_CHECK(cudaEventCreate(&afterInfer_));
-    CUDA_CHECK(cudaEventCreate(&afterD2H_));
 }
 void TRTInfer::loadEngine(const std::string& path) {
     std::ifstream file(path, std::ios::binary);
@@ -131,10 +131,9 @@ void TRTInfer::allocateBuffers() {
 
         info.bytes = num_tensor_elements * elementSize(info.dtype);
 
-        if (cudaMalloc(&tensor.device_buffer, info.bytes) != cudaSuccess)
-            throw std::runtime_error("cudaMalloc failed for tensor " + info.name);
+        tensor.device_buffer = makeDeviceBuffer(info.bytes);
 
-        if (!context_->setTensorAddress(info.name.c_str(), tensor.device_buffer))
+        if (!context_->setTensorAddress(info.name.c_str(), tensor.device_buffer.get()))
             throw std::runtime_error("setTensorAddress failed for tensor " + info.name);
 
         if (info.is_input) {
@@ -168,32 +167,32 @@ const InferenceResult& TRTInfer::infer(const cv::Mat& blob) {
                                  std::to_string(in.info.bytes));
     }
 
-    CUDA_CHECK(cudaEventRecord(start_, stream_));
+    CUDA_CHECK(cudaEventRecord(start_.get(), stream_.get()));
 
-    CUDA_CHECK(cudaMemcpyAsync(in.device_buffer, blob.ptr<float>(), in.info.bytes,
-                               cudaMemcpyHostToDevice, stream_));
-    CUDA_CHECK(cudaEventRecord(afterH2D_, stream_));
+    CUDA_CHECK(cudaMemcpyAsync(in.device_buffer.get(), blob.ptr<float>(), in.info.bytes,
+                               cudaMemcpyHostToDevice, stream_.get()));
+    CUDA_CHECK(cudaEventRecord(afterH2D_.get(), stream_.get()));
 
-    if (!context_->enqueueV3(stream_)) {
+    if (!context_->enqueueV3(stream_.get())) {
         throw std::runtime_error("enqueueV3 failed.");
     }
 
-    CUDA_CHECK(cudaEventRecord(afterInfer_, stream_));
+    CUDA_CHECK(cudaEventRecord(afterInfer_.get(), stream_.get()));
 
     for (size_t idx : output_indices_) {
         const TensorBinding& out = tensors_[idx];
         CUDA_CHECK(cudaMemcpyAsync(output_.out_host_buffers.at(out.info.name).data(),
-                                   out.device_buffer, out.info.bytes, cudaMemcpyDeviceToHost,
-                                   stream_));
+                                   out.device_buffer.get(), out.info.bytes, cudaMemcpyDeviceToHost,
+                                   stream_.get()));
     }
-    CUDA_CHECK(cudaEventRecord(afterD2H_, stream_));
+    CUDA_CHECK(cudaEventRecord(afterD2H_.get(), stream_.get()));
 
-    CUDA_CHECK(cudaStreamSynchronize(stream_));  // must sync before reading event times
+    CUDA_CHECK(cudaStreamSynchronize(stream_.get()));  // must sync before reading event times
 
-    CUDA_CHECK(cudaEventElapsedTime(&output_.metrics.h2d_ms, start_, afterH2D_));
-    CUDA_CHECK(cudaEventElapsedTime(&output_.metrics.infer_ms, afterH2D_, afterInfer_));
-    CUDA_CHECK(cudaEventElapsedTime(&output_.metrics.d2h_ms, afterInfer_, afterD2H_));
-    CUDA_CHECK(cudaEventElapsedTime(&output_.metrics.total_ms, start_, afterD2H_));
+    CUDA_CHECK(cudaEventElapsedTime(&output_.metrics.h2d_ms, start_.get(), afterH2D_.get()));
+    CUDA_CHECK(cudaEventElapsedTime(&output_.metrics.infer_ms, afterH2D_.get(), afterInfer_.get()));
+    CUDA_CHECK(cudaEventElapsedTime(&output_.metrics.d2h_ms, afterInfer_.get(), afterD2H_.get()));
+    CUDA_CHECK(cudaEventElapsedTime(&output_.metrics.total_ms, start_.get(), afterD2H_.get()));
 
     return output_;
 }
@@ -207,13 +206,4 @@ const TensorInfo& TRTInfer::outputTensorInfo(const std::string& name) const {
         }
     }
     throw std::runtime_error("Tensor of name " + name + " not found.");
-}
-
-TRTInfer::~TRTInfer() {
-    cudaEventDestroy(start_);
-    cudaEventDestroy(afterH2D_);
-    cudaEventDestroy(afterInfer_);
-    cudaEventDestroy(afterD2H_);
-    cudaStreamDestroy(stream_);
-    for (auto& t : tensors_) cudaFree(t.device_buffer);
 }
