@@ -8,7 +8,7 @@
 #include "utils/class_names.hpp"
 #include "utils/timer.hpp"
 
-RFDETRModel::RFDETRModel(const DetectorConfig& cfg) : confThresh_(cfg.conf_threshold) {
+RFDETRModel::RFDETRModel(const ModelConfig& cfg) : confThresh_(cfg.conf_threshold) {
     trt_infer_ = std::make_unique<TRTInfer>(cfg.engine_path);
     const TensorInfo& input_info = trt_infer_->inputTensorInfo();
 

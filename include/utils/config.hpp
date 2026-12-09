@@ -2,24 +2,29 @@
 #include <filesystem>
 #include <string>
 
-/// Configuration for a single detector run, loaded from a YAML file via
-/// loadConfig(). Relative paths in the file are resolved against the config file's directory.
-struct DetectorConfig {
+/// Settings needed to construct a detector model.
+struct ModelConfig {
     std::string engine_path;       ///< Absolute path to TensorRT engine file.
     std::string class_map_path;    ///< Absolute path to class map YAML file.
     float conf_threshold = 0.25f;  ///< Detection confidence threshold, [0, 1].
+};
+
+/// Configuration for a single application run, loaded from a YAML file via
+/// loadConfig(). Relative paths in the file are resolved against the config file's directory.
+struct AppConfig {
     std::string input_source;      ///< Absolute path to input source.
     bool enable_profiling = true;  ///< If true, displays per-stage timing on the command line.
+    ModelConfig model;             ///< Model settings, read from the same top-level YAML keys.
 };
 
 /// Loads and validates a detector configuration from a YAML file.
 ///
 /// @param path Path to the YAML config file. Relative paths are resolved against the current
 /// working directory.
-/// @return Populated, validated DetectorConfig.
+/// @return Populated, validated AppConfig.
 /// @throws std::runtime_error if the file is missing, malformed, fails
 ///         validation, or references a path that doesn't exist on disk.
-DetectorConfig loadConfig(const std::string& path);
+AppConfig loadConfig(const std::string& path);
 
 /// Resolves `inputPath` against `baseDir` if it is not already absolute,
 /// normalizing the result (e.g. collapsing ".."), and verifies it exists.

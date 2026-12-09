@@ -24,7 +24,7 @@ std::string resolvePath(const std::filesystem::path& baseDir, const std::string&
     return p.string();
 }
 
-DetectorConfig loadConfig(const std::string& path) {
+AppConfig loadConfig(const std::string& path) {
     YAML::Node node = YAML::LoadFile(path);  // throws YAML::BadFile if missing
 
     const std::filesystem::path configDir = std::filesystem::absolute(path).parent_path();
@@ -36,14 +36,16 @@ DetectorConfig loadConfig(const std::string& path) {
     if (!node["input_source"])
         throw std::runtime_error("Missing required key 'input_source' in " + path);
 
-    DetectorConfig cfg;
-    cfg.engine_path = resolvePath(configDir, node["engine_path"].as<std::string>());
-    cfg.class_map_path = resolvePath(configDir, node["class_map_path"].as<std::string>());
-    cfg.conf_threshold = node["conf_threshold"].as<float>(cfg.conf_threshold);
+    AppConfig cfg;
+    ModelConfig& model = cfg.model;
+    model.engine_path = resolvePath(configDir, node["engine_path"].as<std::string>());
+    model.class_map_path = resolvePath(configDir, node["class_map_path"].as<std::string>());
+    model.conf_threshold = node["conf_threshold"].as<float>(model.conf_threshold);
     cfg.input_source = resolvePath(configDir, node["input_source"].as<std::string>());
     cfg.enable_profiling = node["enable_profiling"].as<bool>(cfg.enable_profiling);
 
-    if (std::isnan(cfg.conf_threshold) || cfg.conf_threshold < 0.f || cfg.conf_threshold > 1.f) {
+    if (std::isnan(model.conf_threshold) || model.conf_threshold < 0.f ||
+        model.conf_threshold > 1.f) {
         throw std::runtime_error("conf_threshold must be within range [0, 1]");
     }
 

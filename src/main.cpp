@@ -13,7 +13,7 @@ int main(int argc, char** argv) {
         std::cerr << "No config path specified. Falling back to " << configPath << "\n";
     }
 
-    DetectorConfig config;
+    AppConfig config;
 
     try {
         config = loadConfig(configPath);
@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<RFDETRModel> detector;
     try {
-        detector = std::make_unique<RFDETRModel>(config);
+        detector = std::make_unique<RFDETRModel>(config.model);
     } catch (const std::exception& e) {
         std::cerr << "Failed to initialize RF-DETR Model: " << e.what() << "\n";
         return 1;

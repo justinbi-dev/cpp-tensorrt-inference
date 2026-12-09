@@ -11,7 +11,7 @@
 
 class RFDETRModel {
 public:
-    explicit RFDETRModel(const DetectorConfig& cfg);
+    explicit RFDETRModel(const ModelConfig& cfg);
     std::vector<Detection> detect(const cv::Mat& frame);
     ~RFDETRModel() = default;
 

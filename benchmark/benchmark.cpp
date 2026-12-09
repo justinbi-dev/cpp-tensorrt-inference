@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    DetectorConfig config;
+    AppConfig config;
     try {
         config = loadConfig(configPath);
     } catch (const std::exception& e) {
@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<RFDETRModel> detector;
     try {
-        detector = std::make_unique<RFDETRModel>(config);
+        detector = std::make_unique<RFDETRModel>(config.model);
     } catch (const std::exception& e) {
         std::cerr << "Failed to initialize RF-DETR Model: " << e.what() << "\n";
         return 1;
@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
     }
     writeHeader(csv);
 
-    std::cout << "Engine: " << config.engine_path << "\n"
+    std::cout << "Engine: " << config.model.engine_path << "\n"
               << "Input: " << config.input_source << "\n"
               << "Warm-up frames: " << warmupFrames << ", measured frames: " << numFrames << "\n";
 
