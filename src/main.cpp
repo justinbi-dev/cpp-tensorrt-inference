@@ -31,16 +31,23 @@ int main(int argc, char** argv) {
     }
 
     cv::VideoCapture source(config.input_source);
+    if (!source.isOpened()) {
+        std::cerr << "Failed to open input source: " << config.input_source << "\n";
+        return 1;
+    }
     cv::Mat frame;
     const std::vector<std::string>& classNames = detector->classNames();
     std::vector<Detection> detections;
 
-    while (source.isOpened()) {
-        bool ret = source.read(frame);
-        if (!ret) {
-            // Reset frame position to the very beginning (frame 0)
+    while (true) {
+        if (!source.read(frame)) {
+            // End of the video: rewind and try once more so the clip loops. A second failure
+            // means the source is unreadable, not just finished.
             source.set(cv::CAP_PROP_POS_FRAMES, 0);
-            continue;  // Skip to the next iteration to read the first frame again
+            if (!source.read(frame)) {
+                std::cerr << "Failed to read a frame from " << config.input_source << "\n";
+                return 1;
+            }
         }
         try {
             detections = detector->detect(frame);
