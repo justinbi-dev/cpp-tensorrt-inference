@@ -75,8 +75,6 @@ std::vector<Detection> RFDETRModel::postprocess_(const InferenceResult& inferenc
                                                  int sourceWidth, int sourceHeight) {
     ScopedTimer timer(metrics_.postprocess_ms);
 
-    metrics_.inference_metrics = inference_result.metrics;
-
     std::vector<Detection> detections;
 
     const std::vector<float>& labels = inference_result.get("labels");
@@ -122,7 +120,11 @@ std::vector<Detection> RFDETRModel::postprocess_(const InferenceResult& inferenc
 const InferenceResult& RFDETRModel::infer_(const cv::Mat& frame) {
     ScopedTimer timer(metrics_.infer_ms);
 
-    return trt_infer_->infer(frame);
+    const InferenceResult& result = trt_infer_->infer(frame);
+
+    metrics_.inference_metrics = result.metrics;
+
+    return result;
 }
 
 std::vector<Detection> RFDETRModel::detect(const cv::Mat& frame) {
