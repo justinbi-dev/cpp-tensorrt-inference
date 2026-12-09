@@ -73,7 +73,7 @@ std::string nvinferTypeToString(nvinfer1::DataType dtype) {
 }  // namespace
 
 TRTInfer::TRTInfer(const std::string& path)
-    : stream_(makeStream()),
+    : stream_(makeStream(cudaStreamNonBlocking)),
       start_(makeEvent()),
       afterH2D_(makeEvent()),
       afterInfer_(makeEvent()),
