@@ -1,0 +1,9 @@
+date: 2026-12-09T17:08:53
+device: NVIDIA Jetson AGX Orin Developer Kit
+l4t: # R36 (release), REVISION: 5.2, GCID: 46426093, BOARD: generic, EABI: aarch64, DATE: Thu Jul 16 18:56:22 UTC 2026
+tensorrt: 10.3.0.30-1+cuda12.5
+power mode: NV Power Mode: MAXN 0
+jetson_clocks: check by hand, reading it needs sudo (sudo jetson_clocks --show)
+frames: 5000
+warmup: 100
+cooldown_s: 60.0

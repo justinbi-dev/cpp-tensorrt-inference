@@ -19,8 +19,8 @@ public:
     const std::vector<std::string>& classNames() const { return classNames_; }
 
 private:
-    cv::Mat preprocess_(const cv::Mat& frame);
-    const InferenceResult& infer_(const cv::Mat& frame);
+    void preprocess_(const cv::Mat& frame);
+    const InferenceResult& infer_();
     std::vector<Detection> postprocess_(const InferenceResult& inference_result, int sourceWidth,
                                         int sourceHeight);
 

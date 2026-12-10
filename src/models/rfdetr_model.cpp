@@ -58,7 +58,7 @@ RFDETRModel::RFDETRModel(const ModelConfig& cfg) : confThresh_(cfg.conf_threshol
     classNames_ = loadClassNames(cfg.class_map_path, numClasses_);
 }
 
-cv::Mat RFDETRModel::preprocess_(const cv::Mat& frame) {
+void RFDETRModel::preprocess_(const cv::Mat& frame) {
     ScopedTimer timer(metrics_.preprocess_ms);
 
     cv::dnn::Image2BlobParams params(
@@ -66,9 +66,11 @@ cv::Mat RFDETRModel::preprocess_(const cv::Mat& frame) {
         cv::Size(modelInputWidth_, modelInputHeight_),
         cv::Scalar(123.675, 116.28, 103.53),  // 255*mean
         true);                                // swapRB
-    cv::Mat blob = cv::dnn::blobFromImageWithParams(frame, params);
 
-    return blob;  // shape: [1, 3, H, W] — already NCHW, ready to feed the engine
+    const int sizes[] = {1, 3, modelInputHeight_, modelInputWidth_};
+    cv::Mat pinnedBlob(4, sizes, CV_32F, trt_infer_->pinnedInputBuffer());
+    cv::dnn::blobFromImageWithParams(frame, pinnedBlob, params);
+    CV_Assert(pinnedBlob.data == trt_infer_->pinnedInputBuffer());
 }
 
 std::vector<Detection> RFDETRModel::postprocess_(const InferenceResult& inference_result,
@@ -77,8 +79,8 @@ std::vector<Detection> RFDETRModel::postprocess_(const InferenceResult& inferenc
 
     std::vector<Detection> detections;
 
-    const std::vector<float>& labels = inference_result.get("labels");
-    const std::vector<float>& dets = inference_result.get("dets");
+    FloatBufferView labels = inference_result.get("labels");
+    FloatBufferView dets = inference_result.get("dets");
 
     for (int i = 0; i < numQueries_; ++i) {
         float bestScore = 0.f;
@@ -117,10 +119,10 @@ std::vector<Detection> RFDETRModel::postprocess_(const InferenceResult& inferenc
     return detections;
 }
 
-const InferenceResult& RFDETRModel::infer_(const cv::Mat& frame) {
+const InferenceResult& RFDETRModel::infer_() {
     ScopedTimer timer(metrics_.infer_ms);
 
-    const InferenceResult& result = trt_infer_->infer(frame);
+    const InferenceResult& result = trt_infer_->infer();
 
     metrics_.inference_metrics = result.metrics;
 
@@ -129,8 +131,8 @@ const InferenceResult& RFDETRModel::infer_(const cv::Mat& frame) {
 
 std::vector<Detection> RFDETRModel::detect(const cv::Mat& frame) {
     ScopedTimer timer(metrics_.total_ms);
-    cv::Mat input = preprocess_(frame);
-    const InferenceResult& raw_output = infer_(input);
+    preprocess_(frame);
+    const InferenceResult& raw_output = infer_();
 
     return postprocess_(raw_output, frame.cols, frame.rows);
 }

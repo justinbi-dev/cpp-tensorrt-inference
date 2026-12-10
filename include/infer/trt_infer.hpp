@@ -26,9 +26,10 @@ public:
     TRTInfer& operator=(TRTInfer&&) = delete;
 
     // InferenceResult is only valid until the next infer() call
-    const InferenceResult& infer(const cv::Mat& blob);
+    const InferenceResult& infer();
     const TensorInfo& inputTensorInfo() const;
     const TensorInfo& outputTensorInfo(const std::string& name) const;
+    void* pinnedInputBuffer();
 
 private:
     void loadEngine(const std::string& path);
@@ -37,6 +38,7 @@ private:
     struct TensorBinding {
         TensorInfo info;
         DeviceBuffer device_buffer;
+        PinnedHostBuffer pinned_buffer;
     };
 
     std::unique_ptr<nvinfer1::IRuntime> runtime_;

@@ -16,10 +16,14 @@ struct CudaEventDeleter {
 struct CudaFreeDeleter {
     void operator()(void* p) const noexcept { cudaFree(p); }
 };
+struct CudaFreeHostDeleter {
+    void operator()(void* p) const noexcept { cudaFreeHost(p); }
+};
 
 using CudaStream = std::unique_ptr<std::remove_pointer_t<cudaStream_t>, CudaStreamDeleter>;
 using CudaEvent = std::unique_ptr<std::remove_pointer_t<cudaEvent_t>, CudaEventDeleter>;
 using DeviceBuffer = std::unique_ptr<void, CudaFreeDeleter>;
+using PinnedHostBuffer = std::unique_ptr<void, CudaFreeHostDeleter>;
 
 // Each factory hands the handle to its owner right after creation succeeds,
 // so there's no point where a raw handle can leak.
@@ -37,4 +41,9 @@ inline DeviceBuffer makeDeviceBuffer(size_t bytes) {
     void* p = nullptr;
     CUDA_CHECK(cudaMalloc(&p, bytes));
     return DeviceBuffer(p);
+}
+inline PinnedHostBuffer makePinnedHostBuffer(size_t bytes) {
+    void* p = nullptr;
+    CUDA_CHECK(cudaMallocHost(&p, bytes));
+    return PinnedHostBuffer(p);
 }
