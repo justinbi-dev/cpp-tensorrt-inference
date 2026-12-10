@@ -72,12 +72,20 @@ std::string nvinferTypeToString(nvinfer1::DataType dtype) {
 }
 }  // namespace
 
-TRTInfer::TRTInfer(const std::string& path)
-    : stream_(makeStream(cudaStreamNonBlocking)),
+TRTInfer::TRTInfer(const std::string& path, bool zero_copy_input)
+    : zero_copy_input_(zero_copy_input),
+      stream_(makeStream(cudaStreamNonBlocking)),
       start_(makeEvent()),
       afterH2D_(makeEvent()),
       afterInfer_(makeEvent()),
       afterD2H_(makeEvent()) {
+    if (zero_copy_input_) {
+        int device = 0, canMap = 0;
+        CUDA_CHECK(cudaGetDevice(&device));
+        CUDA_CHECK(cudaDeviceGetAttribute(&canMap, cudaDevAttrCanMapHostMemory, device));
+        if (!canMap)
+            throw std::runtime_error("zero_copy_input requires a GPU that can map host memory");
+    }
     loadEngine(path);
     allocateBuffers();
 }
@@ -130,10 +138,21 @@ void TRTInfer::allocateBuffers() {
         }
 
         info.bytes = num_tensor_elements * elementSize(info.dtype);
+        // Zero-copy: the GPU reads the input straight from pinned host memory for the whole of
+        // enqueueV3, not just during a copy. The CPU must not write the next frame until this
+        // inference has finished. That holds because we synchronize the stream below before
+        // returning, and preprocess_ only runs after infer() returns. Overlapping preprocessing
+        // with inference would need two input buffers, alternating between frames.
+        if (zero_copy_input_ && info.is_input) {
+            tensor.pinned_buffer = makeMappedHostBuffer(info.bytes);
+            CUDA_CHECK(cudaHostGetDevicePointer(&tensor.device_ptr, tensor.pinned_buffer.get(), 0));
+        } else {
+            tensor.device_buffer = makeDeviceBuffer(info.bytes);
+            tensor.pinned_buffer = makePinnedHostBuffer(info.bytes);
+            tensor.device_ptr = tensor.device_buffer.get();
+        }
 
-        tensor.device_buffer = makeDeviceBuffer(info.bytes);
-
-        if (!context_->setTensorAddress(info.name.c_str(), tensor.device_buffer.get()))
+        if (!context_->setTensorAddress(info.name.c_str(), tensor.device_ptr))
             throw std::runtime_error("setTensorAddress failed for tensor " + info.name);
 
         if (info.is_input) {
@@ -145,8 +164,10 @@ void TRTInfer::allocateBuffers() {
                     info.name + " is of type " + nvinferTypeToString(info.dtype));
             }
             output_indices_.push_back(tensors_.size());
-            output_.out_host_buffers.emplace(info.name,
-                                             std::vector<float>(info.bytes / sizeof(float)));
+
+            output_.out_host_buffers.emplace(
+                info.name, FloatBufferView{static_cast<const float*>(tensor.pinned_buffer.get()),
+                                           info.bytes / sizeof(float)});
         }
         tensors_.push_back(std::move(tensor));
     }
@@ -158,19 +179,15 @@ void TRTInfer::allocateBuffers() {
     }
 }
 
-const InferenceResult& TRTInfer::infer(const cv::Mat& blob) {
+const InferenceResult& TRTInfer::infer() {
     const TensorBinding& in = tensors_[input_indices_[0]];
-    const size_t blob_bytes = blob.total() * blob.elemSize();
-    if (blob_bytes != in.info.bytes) {
-        throw std::runtime_error("Input size mismatch for '" + in.info.name + "': got " +
-                                 std::to_string(blob_bytes) + " bytes, engine expects " +
-                                 std::to_string(in.info.bytes));
-    }
 
     CUDA_CHECK(cudaEventRecord(start_.get(), stream_.get()));
 
-    CUDA_CHECK(cudaMemcpyAsync(in.device_buffer.get(), blob.ptr<float>(), in.info.bytes,
-                               cudaMemcpyHostToDevice, stream_.get()));
+    if (!zero_copy_input_) {
+        CUDA_CHECK(cudaMemcpyAsync(in.device_ptr, in.pinned_buffer.get(), in.info.bytes,
+                                   cudaMemcpyHostToDevice, stream_.get()));
+    }
     CUDA_CHECK(cudaEventRecord(afterH2D_.get(), stream_.get()));
 
     if (!context_->enqueueV3(stream_.get())) {
@@ -181,9 +198,8 @@ const InferenceResult& TRTInfer::infer(const cv::Mat& blob) {
 
     for (size_t idx : output_indices_) {
         const TensorBinding& out = tensors_[idx];
-        CUDA_CHECK(cudaMemcpyAsync(output_.out_host_buffers.at(out.info.name).data(),
-                                   out.device_buffer.get(), out.info.bytes, cudaMemcpyDeviceToHost,
-                                   stream_.get()));
+        CUDA_CHECK(cudaMemcpyAsync(out.pinned_buffer.get(), out.device_ptr, out.info.bytes,
+                                   cudaMemcpyDeviceToHost, stream_.get()));
     }
     CUDA_CHECK(cudaEventRecord(afterD2H_.get(), stream_.get()));
 
@@ -207,3 +223,5 @@ const TensorInfo& TRTInfer::outputTensorInfo(const std::string& name) const {
     }
     throw std::runtime_error("Tensor of name " + name + " not found.");
 }
+
+void* TRTInfer::pinnedInputBuffer() { return tensors_[input_indices_[0]].pinned_buffer.get(); }

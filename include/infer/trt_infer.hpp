@@ -18,7 +18,7 @@ struct TensorInfo {
 
 class TRTInfer {
 public:
-    TRTInfer(const std::string& path);
+    TRTInfer(const std::string& path, bool zero_copy_input);
     TRTInfer(const TRTInfer&) = delete;
     TRTInfer& operator=(const TRTInfer&) = delete;
     TRTInfer(TRTInfer&&) = default;
@@ -26,9 +26,10 @@ public:
     TRTInfer& operator=(TRTInfer&&) = delete;
 
     // InferenceResult is only valid until the next infer() call
-    const InferenceResult& infer(const cv::Mat& blob);
+    const InferenceResult& infer();
     const TensorInfo& inputTensorInfo() const;
     const TensorInfo& outputTensorInfo(const std::string& name) const;
+    void* pinnedInputBuffer();
 
 private:
     void loadEngine(const std::string& path);
@@ -37,8 +38,11 @@ private:
     struct TensorBinding {
         TensorInfo info;
         DeviceBuffer device_buffer;
+        PinnedHostBuffer pinned_buffer;
+        void* device_ptr = nullptr;
     };
 
+    bool zero_copy_input_;
     std::unique_ptr<nvinfer1::IRuntime> runtime_;
     std::unique_ptr<nvinfer1::ICudaEngine> engine_;
     std::unique_ptr<nvinfer1::IExecutionContext> context_;

@@ -27,12 +27,12 @@ flowchart TB
     end
 
     subgraph trt ["TRTInfer"]
-        h2d["H2D copy"] --> enqueue["enqueueV3<br/>TensorRT engine"] --> d2h["D2H copy"]
+        h2d["H2D copy<br/>(skipped with zero-copy input)"] --> enqueue["enqueueV3<br/>TensorRT engine"] --> d2h["D2H copy"]
     end
 
     engine[".engine file"] -.->|loaded at startup| enqueue
-    pre --> h2d
-    d2h --> post
+    pre -->|writes pinned input buffer| h2d
+    d2h -->|views into pinned output buffers| post
     post -->|detections| app
 ```
 
@@ -42,6 +42,7 @@ flowchart TB
 - Input size, query count and class count are read from the engine. The engine acts as a source of truth, and enables validation at load-time.
 - The engine is built with `trtexec` instead of the Python `rfdetr` package TensorRT export. TensorRT engines must match the TensorRT the C++ binary links against. The TensorRT and CUDA wheels that 
 `pip` installs alongside `rfdetr` are newer and aren't compatible with TensorRT 10.3 on JetPack 6.2.
+- TRTInfer owns a pinned host buffer for every I/O tensor. Preprocessing writes straight into the input buffer through a `cv::Mat` header, and outputs are non-owning views into the output buffers, so nothing is allocated per frame. By default the input is zero-copy: TensorRT reads it directly from mapped pinned memory, as the Orin's CPU and GPU share DRAM.
 - Per-stage timing: CPU wall-clock for each stage, with CUDA events for the copies and inference.
 - No detector interface for now, as it added complexity without a second implementation to justify it.
 
@@ -49,7 +50,7 @@ flowchart TB
 
 A benchmark executable and sweep script are provided in `benchmark/`. 
 
-Full results, including per-stage p95/p99, can be found here: [`benchmark/results/2026-11-20_1521/`](benchmark/results/2026-11-20_1521/)
+Full results, including per-stage p95/p99, can be found here: [`benchmark/results/2026-12-09_2217_zero_copy_input/`](benchmark/results/2026-12-09_2217_zero_copy_input/)
 
 ### Benchmark Environment
 - Jetson AGX Orin Developer Kit
@@ -62,34 +63,79 @@ Full results, including per-stage p95/p99, can be found here: [`benchmark/result
 - 5000 measured frames after 100 warm-up frames per engine
 - 60 seconds of cooldown time between runs
 
-No thermal throttling was observedwith a max GPU temperature of 65 °C during runs, measured with `tegrastats`.
+No thermal throttling was observed, with a max GPU temperature of 65 °C during runs, measured with `tegrastats`.
 
 FPS is detector throughput (`1000 / mean latency`). This includes preprocessing, inference and
 postprocessing, but not video decoding and display.
 
 | Model | Input | Precision | FPS | Mean (ms) | Median (ms) | p95 (ms) | p99 (ms) | Detections/frame |
 |---|---|---|---|---|---|---|---|---|
-| nano | 384 | FP16 | 153.0 | 6.54 | 6.52 | 6.61 | 6.78 | 22.4 |
-| nano | 384 | FP32 | 87.8 | 11.38 | 11.34 | 11.45 | 12.26 | 22.4 |
-| small | 512 | FP16 | 102.3 | 9.78 | 9.44 | 11.95 | 13.19 | 23.7 |
-| small | 512 | FP32 | 56.9 | 17.58 | 17.40 | 19.73 | 20.21 | 23.7 |
-| medium | 576 | FP16 | 90.2 | 11.09 | 10.92 | 13.45 | 13.70 | 25.6 |
-| medium | 576 | FP32 | 43.2 | 23.17 | 23.02 | 25.44 | 25.85 | 25.6 |
-| large | 704 | FP16 | 54.4 | 18.40 | 18.34 | 18.72 | 19.12 | 27.8 |
-| large | 704 | FP32 | 26.3 | 38.03 | 37.96 | 38.34 | 38.73 | 27.9 |
+| nano | 384 | FP16 | 159.9 | 6.26 | 6.24 | 6.31 | 6.38 | 22.4 |
+| nano | 384 | FP32 | 91.1 | 10.98 | 10.97 | 11.04 | 11.11 | 22.4 |
+| small | 512 | FP16 | 110.2 | 9.07 | 9.00 | 9.25 | 11.88 | 23.7 |
+| small | 512 | FP32 | 59.5 | 16.80 | 16.78 | 16.87 | 17.00 | 23.7 |
+| medium | 576 | FP16 | 95.9 | 10.42 | 10.41 | 10.48 | 10.68 | 25.6 |
+| medium | 576 | FP32 | 44.9 | 22.26 | 22.24 | 22.34 | 22.48 | 25.6 |
+| large | 704 | FP16 | 69.1 | 14.47 | 14.44 | 14.63 | 15.10 | 27.8 |
+| large | 704 | FP32 | 29.7 | 33.72 | 33.68 | 33.88 | 34.35 | 27.9 |
 
 Median per-stage time (ms):
 
 | Model | Precision | Preprocess | H2D | TensorRT | D2H | Postprocess |
 |---|---|---|---|---|---|---|
-| nano | FP16 | 1.93 | 0.22 | 4.03 | 0.08 | 0.20 |
-| large | FP16 | 6.37 | 0.60 | 10.34 | 0.09 | 0.20 |
+| nano | FP16 | 1.93 | 0.01 | 4.02 | 0.01 | 0.20 |
+| large | FP16 | 3.85 | 0.01 | 10.28 | 0.01 | 0.20 |
 
-CPU preprocessing accounts for ~30-35% of frame time, which makes GPU preprocessing the biggest optimization on the roadmap. 
+CPU preprocessing accounts for ~27–31% of frame time, which makes GPU preprocessing the biggest optimization on the roadmap.
 
 FP16 and FP32 engines produce within 0.1 detections
 per frame on this video, but accuracy (mAP) has not been validated yet.
 
+## Performance notes
+
+### Reusing pinned I/O buffers: +25% FPS on large FP16
+
+Preprocessing previously returned a new input blob every frame, and TensorRT outputs were copied
+into pageable `std::vector`s for postprocessing. Moving to preallocated pinned buffers owned by
+`TRTInfer` changed (large FP16, stage times are medians in ms):
+
+| | Preprocess | H2D | D2H | Mean latency | FPS |
+|---|---|---|---|---|---|
+| Per-frame blob, pageable buffers | 6.31 | 0.59 | 0.09 | 18.23 | 54.9 |
+| Preallocated pinned buffers | 3.86 | 0.22 | 0.01 | 14.52 | 68.9 |
+
+Most of the gain came from preprocessing rather than the copies:
+
+- **Page faults.** The new blob's memory was handed back to the OS after each frame, so every frame
+  resulted in ~1,700 minor page faults, measured with `getrusage`. At ~1.4 µs each, that accounts for the ~2.4 ms preprocessing difference. Preallocated pinned memory stays mapped, so faults only happen once at startup.
+- **Pinned copies.** Copies to or from pageable memory went through a driver-owned pinned staging buffer, causing an extra CPU copy. Pinned memory skips the pageable->pinned copy. The old D2H time was mostly that fixed staging overhead, hence the 9× drop.
+
+Results: [before](benchmark/results/2026-12-09_1708_unpinned_host_buffers/),
+[after](benchmark/results/2026-12-09_1901_pinned_host_buffers/).
+
+### Zero-copy input: no latency change, one less buffer
+
+`zero_copy_input` enables the input to live in mapped pinned memory. TensorRT reads it
+directly, saving both an H2D copy and a device input buffer allocation. Compared with pinned buffers plus a
+copy (large FP16, stage times are medians in ms):
+
+| | H2D | TensorRT | Median latency | p99 latency |
+|---|---|---|---|---|
+| Pinned + copy | 0.22 | 10.10 | 14.47 | 15.49 |
+| Zero-copy | 0.01 | 10.28 | 14.44 | 15.10 |
+
+The copy time becomes negligible, but TensorRT gets slower by about the same amount: the first operation reads
+the input through the host mapping, which is slower than reading GPU-only memory, even though both
+are in the same DRAM. Latency is within run-to-run noise across all models, and detections are
+identical frame by frame. The gain is memory: the input exists once instead of twice (~6 MB for
+large).
+
+The CPU and GPU now share the input buffer for the whole of inference, so the CPU must not write
+the next frame until `infer()` returns. It currently synchronizes the stream before returning.
+Overlapping preprocessing with inference would need double buffering.
+
+Results: [pinned](benchmark/results/2026-12-09_1901_pinned_host_buffers/),
+[zero-copy](benchmark/results/2026-12-09_2217_zero_copy_input/).
 
 ## Getting started
 
@@ -176,8 +222,7 @@ Next:
 - Output validation against the Python `rfdetr` reference (FP32 and FP16)
 
 Later:
-- Pinned and zero-copy host memory
-- CUDA preprocessing kernel (~30–35% of frame time today)
+- CUDA preprocessing kernel (~27–31% of frame time today)
 - SORT-style multi-object tracker
 - ROS 2 node and end-to-end camera-to-detection latency
 - mAP evaluation
