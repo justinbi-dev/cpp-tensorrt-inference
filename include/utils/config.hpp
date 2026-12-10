@@ -7,6 +7,10 @@ struct ModelConfig {
     std::string engine_path;       ///< Absolute path to TensorRT engine file.
     std::string class_map_path;    ///< Absolute path to class map YAML file.
     float conf_threshold = 0.25f;  ///< Detection confidence threshold, [0, 1].
+    bool zero_copy_input =
+        true;  ///< If true, TensorRT reads the input directly from mapped pinned
+               ///< host memory instead of a device copy: no H2D copy and no device
+               ///< input buffer, but the first layer's reads go through the host mapping.
 };
 
 /// Configuration for a single application run, loaded from a YAML file via

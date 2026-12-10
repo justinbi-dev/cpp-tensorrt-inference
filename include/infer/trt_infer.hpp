@@ -18,7 +18,7 @@ struct TensorInfo {
 
 class TRTInfer {
 public:
-    TRTInfer(const std::string& path);
+    TRTInfer(const std::string& path, bool zero_copy_input);
     TRTInfer(const TRTInfer&) = delete;
     TRTInfer& operator=(const TRTInfer&) = delete;
     TRTInfer(TRTInfer&&) = default;
@@ -39,8 +39,10 @@ private:
         TensorInfo info;
         DeviceBuffer device_buffer;
         PinnedHostBuffer pinned_buffer;
+        void* device_ptr = nullptr;
     };
 
+    bool zero_copy_input_;
     std::unique_ptr<nvinfer1::IRuntime> runtime_;
     std::unique_ptr<nvinfer1::ICudaEngine> engine_;
     std::unique_ptr<nvinfer1::IExecutionContext> context_;

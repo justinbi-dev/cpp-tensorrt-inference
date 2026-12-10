@@ -47,3 +47,8 @@ inline PinnedHostBuffer makePinnedHostBuffer(size_t bytes) {
     CUDA_CHECK(cudaMallocHost(&p, bytes));
     return PinnedHostBuffer(p);
 }
+inline PinnedHostBuffer makeMappedHostBuffer(size_t bytes) {
+    void* p = nullptr;
+    CUDA_CHECK(cudaHostAlloc(&p, bytes, cudaHostAllocMapped));
+    return PinnedHostBuffer(p);
+}

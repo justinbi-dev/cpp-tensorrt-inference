@@ -9,7 +9,7 @@
 #include "utils/timer.hpp"
 
 RFDETRModel::RFDETRModel(const ModelConfig& cfg) : confThresh_(cfg.conf_threshold) {
-    trt_infer_ = std::make_unique<TRTInfer>(cfg.engine_path);
+    trt_infer_ = std::make_unique<TRTInfer>(cfg.engine_path, cfg.zero_copy_input);
     const TensorInfo& input_info = trt_infer_->inputTensorInfo();
 
     if (input_info.shape.size() != 4)

@@ -41,6 +41,7 @@ AppConfig loadConfig(const std::string& path) {
     model.engine_path = resolvePath(configDir, node["engine_path"].as<std::string>());
     model.class_map_path = resolvePath(configDir, node["class_map_path"].as<std::string>());
     model.conf_threshold = node["conf_threshold"].as<float>(model.conf_threshold);
+    model.zero_copy_input = node["zero_copy_input"].as<bool>(model.zero_copy_input);
     cfg.input_source = resolvePath(configDir, node["input_source"].as<std::string>());
     cfg.enable_profiling = node["enable_profiling"].as<bool>(cfg.enable_profiling);
 
