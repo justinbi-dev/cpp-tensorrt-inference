@@ -72,8 +72,9 @@ std::string nvinferTypeToString(nvinfer1::DataType dtype) {
 }
 }  // namespace
 
-TRTInfer::TRTInfer(const std::string& path, bool zero_copy_input)
+TRTInfer::TRTInfer(const std::string& path, bool zero_copy_input, bool use_cuda_graph)
     : zero_copy_input_(zero_copy_input),
+      use_cuda_graph_(use_cuda_graph),
       stream_(makeStream(cudaStreamNonBlocking)),
       start_(makeEvent()),
       afterH2D_(makeEvent()),
@@ -88,6 +89,7 @@ TRTInfer::TRTInfer(const std::string& path, bool zero_copy_input)
     }
     loadEngine(path);
     allocateBuffers();
+    if (use_cuda_graph_) captureGraph();
 }
 void TRTInfer::loadEngine(const std::string& path) {
     std::ifstream file(path, std::ios::binary);
@@ -179,6 +181,29 @@ void TRTInfer::allocateBuffers() {
     }
 }
 
+// Records the engine's kernels once so infer() can replay them with a single launch instead of
+// enqueueV3 launching each kernel. Only enqueueV3 is captured; the copies stay outside the graph.
+void TRTInfer::captureGraph() {
+    // Warm-up: TensorRT does lazy setup on the first enqueue, and that can't be captured
+    if (!context_->enqueueV3(stream_.get())) throw std::runtime_error("warm-up enqueue failed");
+    CUDA_CHECK(cudaStreamSynchronize(stream_.get()));
+
+    // ThreadLocal: only this thread is barred from unsafe calls (e.g. cudaMalloc) during capture,
+    // so another model allocating on another thread can't invalidate it
+    CUDA_CHECK(cudaStreamBeginCapture(stream_.get(), cudaStreamCaptureModeThreadLocal));
+    bool ok = context_->enqueueV3(stream_.get());
+    cudaGraph_t raw = nullptr;
+    // Always end capture before throwing, or the stream stays in capture mode
+    cudaError_t end_err = cudaStreamEndCapture(stream_.get(), &raw);
+    CudaGraph graph{raw};
+    if (!ok) throw std::runtime_error("enqueueV3 failed during graph capture");
+    CUDA_CHECK(end_err);
+
+    cudaGraphExec_t exec = nullptr;
+    CUDA_CHECK(cudaGraphInstantiate(&exec, graph.get(), 0));
+    graph_exec_.reset(exec);
+}
+
 const InferenceResult& TRTInfer::infer() {
     const TensorBinding& in = tensors_[input_indices_[0]];
 
@@ -190,7 +215,9 @@ const InferenceResult& TRTInfer::infer() {
     }
     CUDA_CHECK(cudaEventRecord(afterH2D_.get(), stream_.get()));
 
-    if (!context_->enqueueV3(stream_.get())) {
+    if (use_cuda_graph_) {
+        CUDA_CHECK(cudaGraphLaunch(graph_exec_.get(), stream_.get()));
+    } else if (!context_->enqueueV3(stream_.get())) {
         throw std::runtime_error("enqueueV3 failed.");
     }
 

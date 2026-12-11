@@ -18,7 +18,7 @@ struct TensorInfo {
 
 class TRTInfer {
 public:
-    TRTInfer(const std::string& path, bool zero_copy_input);
+    TRTInfer(const std::string& path, bool zero_copy_input, bool use_cuda_graph);
     TRTInfer(const TRTInfer&) = delete;
     TRTInfer& operator=(const TRTInfer&) = delete;
     TRTInfer(TRTInfer&&) = default;
@@ -34,6 +34,7 @@ public:
 private:
     void loadEngine(const std::string& path);
     void allocateBuffers();
+    void captureGraph();
 
     struct TensorBinding {
         TensorInfo info;
@@ -43,6 +44,7 @@ private:
     };
 
     bool zero_copy_input_;
+    bool use_cuda_graph_;
     std::unique_ptr<nvinfer1::IRuntime> runtime_;
     std::unique_ptr<nvinfer1::ICudaEngine> engine_;
     std::unique_ptr<nvinfer1::IExecutionContext> context_;
@@ -51,6 +53,9 @@ private:
     std::vector<size_t> output_indices_;
 
     InferenceResult output_;
+    // Holds the tensor addresses from capture time, so tensors_ must not be reallocated
+    // after captureGraph(). Declared after context_ and tensors_ so it's destroyed first.
+    CudaGraphExec graph_exec_;
     CudaStream stream_;
     CudaEvent start_, afterH2D_, afterInfer_, afterD2H_;
 };

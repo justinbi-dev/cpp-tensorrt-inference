@@ -42,6 +42,7 @@ AppConfig loadConfig(const std::string& path) {
     model.class_map_path = resolvePath(configDir, node["class_map_path"].as<std::string>());
     model.conf_threshold = node["conf_threshold"].as<float>(model.conf_threshold);
     model.zero_copy_input = node["zero_copy_input"].as<bool>(model.zero_copy_input);
+    model.use_cuda_graph = node["use_cuda_graph"].as<bool>(model.use_cuda_graph);
     cfg.input_source = resolvePath(configDir, node["input_source"].as<std::string>());
     cfg.enable_profiling = node["enable_profiling"].as<bool>(cfg.enable_profiling);
 

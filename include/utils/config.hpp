@@ -11,6 +11,8 @@ struct ModelConfig {
         true;  ///< If true, TensorRT reads the input directly from mapped pinned
                ///< host memory instead of a device copy: no H2D copy and no device
                ///< input buffer, but the first layer's reads go through the host mapping.
+    bool use_cuda_graph = true;  ///< If true, the engine's kernels are captured into a CUDA
+                                 ///< graph at startup and replayed with one launch per frame.
 };
 
 /// Configuration for a single application run, loaded from a YAML file via
